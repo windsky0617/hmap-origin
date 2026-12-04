@@ -1,34 +1,46 @@
--- 1. 参数列表
--- 1.1.优惠券id
-local voucherId = ARGV[1]
--- 1.2.用户id
-local userId = ARGV[2]
--- 1.2.订单id
-local orderId = ARGV[3]
+-- KEYS: 库存、已购用户集合、订单 Stream
+-- ARGV: 券 ID、用户 ID、订单 ID、起止毫秒、活动状态、数据库库存快照
+redis.replicate_commands() -- 告诉 Redis：如果这段 Lua 改了数据，就把实际执行的写命令同步给副本
+local stockKey, buyerKey, streamKey = KEYS[1], KEYS[2], KEYS[3]
+local voucherId, userId, orderId = ARGV[1], ARGV[2], ARGV[3]
+local beginMillis, endMillis = tonumber(ARGV[4]), tonumber(ARGV[5])
+local status, dbStock = tonumber(ARGV[6]), tonumber(ARGV[7])
 
--- 2.数据key
--- 2.1.库存key
-local stockKey = 'seckill:stock:' .. voucherId
--- 2.2.订单key
-local orderKey = 'seckill:order:' .. voucherId
-
--- 3.脚本业务
--- 3.1.判断库存是否充足 get stockKey
-if(tonumber(redis.call('get', stockKey)) <= 0) then
-    -- 3.2.库存不足，返回1
-    return 1
+--1.先检查券的时间是否合规
+if not beginMillis or not endMillis or endMillis < beginMillis or not dbStock then
+    return 10990
 end
--- 3.2.判断用户是否下单 SISMEMBER orderKey userId
-if(redis.call('sismember', orderKey, userId) == 1) then
-    -- 3.3.存在，说明是重复下单，返回2
-    return 2
+if status == 2 then return 10011 end
+if status == 3 then return 10012 end
+if status ~= 1 then return 10990 end
+
+--2.用 Redis 此刻的时间判断活动窗口
+local clock = redis.call('TIME')
+local nowMillis = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+if nowMillis < beginMillis then return 10002 end
+if nowMillis > endMillis then return 10003 end
+
+--3.读 Redis 库存，区分“没准备好”和“卖完了”
+local stockType = redis.call('TYPE', stockKey).ok
+if stockType == 'none' then return 10004 end
+if stockType ~= 'string' then return 10990 end
+local rawStock = redis.call('GET', stockKey)
+-- 项目使用 MySQL INT 库存。先确认是 Redis 能递减的规范十进制整数。
+if rawStock ~= '0' and not string.match(rawStock, '^[1-9]%d*$') then
+    return 10990
 end
--- 3.4.扣库存 incrby stockKey -1
-redis.call('incrby', stockKey, -1)
--- 3.5.下单（保存用户）sadd orderKey userId  将用户id存入当前订单的set集合
-redis.call('sadd', orderKey, userId)
--- 3.6.发送消息到队列中， XADD stream.orders * k1 v1 k2 v2 ...  '*'表示自动创建信息id
-redis.call('xadd', 'stream.orders', '*', 'userId', userId, 'voucherId', voucherId, 'id', orderId)
+local stock = tonumber(rawStock) --字符串库存转为数字
+if not stock or stock > 2147483647 or dbStock < 0 then return 10990 end
+if stock == 0 or dbStock == 0 then return 10005 end
 
+--4.检查用户有没有买过，以及消息能不能写到正确类型的键
+local buyerType = redis.call('TYPE', buyerKey).ok
+if buyerType ~= 'none' and buyerType ~= 'set' then return 10990 end
+if redis.call('SISMEMBER', buyerKey, userId) == 1 then return 10006 end
+local streamType = redis.call('TYPE', streamKey).ok
+if streamType ~= 'none' and streamType ~= 'stream' then return 10990 end
 
+redis.call('DECR', stockKey)
+redis.call('SADD', buyerKey, userId)
+redis.call('XADD', streamKey, '*', 'userId', userId, 'voucherId', voucherId, 'id', orderId)
 return 0
