@@ -77,7 +77,9 @@
       </div>
       <div class="voucher-right">
         <div v-if="v.type" class="seckill-box">
-          <div class="voucher-btn" :class="{'disable-btn': isNotBegin(v) || v.stock < 1}" @click="seckill(v)">限时抢购</div>
+          <div class="voucher-btn" :class="{'disable-btn': pendingVouchers[v.id] || isNotBegin(v) || v.stock < 1}" @click="seckill(v)">
+            {{ pendingVouchers[v.id] ? "抢购中…" : "限时抢购" }}
+          </div>
           <div class="seckill-stock">剩余 <span>{{v.stock}}</span> 张</div>
           <div class="seckill-time">{{formatTime(v)}}</div>
         </div>
@@ -150,7 +152,8 @@
     data: {
       util,
       shop: {},
-      vouchers: []
+      vouchers: [],
+      pendingVouchers: {}
     },
     created() {
       // 获取参数
@@ -197,7 +200,9 @@
       isEnd(v){
         return new Date(v.endTime).getTime() < new Date().getTime();
       },
-      seckill(v){
+      async seckill(v){
+        const id = v.id;
+        if (this.pendingVouchers[id]) return;
         if(!token){
           this.$message.error("请先登录")
           // 未登录，跳转
@@ -218,14 +223,18 @@
           this.$message.error("库存不足，请刷新再试试！")
           return;
         }
-        let id = v.id;
-        // 秒杀抢购
-        axios.post("/voucher-order/seckill/" + id)
-        .then(({data}) => {
-          // 抢购成功，这里输出订单id，支付功能TODO
-          this.$message.success("抢购成功，订单id：" + data)
-        })
-        .catch(this.$message.error)
+        this.$set(this.pendingVouchers, id, true);
+        try {
+          const {data: accessToken} = await axios.post("/voucher-order/seckill/token/" + id);
+          const {data: orderId} = await axios.post("/voucher-order/seckill/" + id, null, {
+            headers: {"X-Seckill-Token": accessToken}
+          });
+          this.$message.success("抢购成功，订单id：" + orderId);
+        } catch (error) {
+          this.$message.error(error);
+        } finally {
+          this.$delete(this.pendingVouchers, id);
+        }
       }
     }
   })

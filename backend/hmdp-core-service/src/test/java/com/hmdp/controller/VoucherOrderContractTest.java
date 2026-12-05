@@ -6,6 +6,9 @@ import com.hmdp.config.WebExceptionAdvice;
 import com.hmdp.dto.Result;
 import com.hmdp.dto.UserDTO;
 import com.hmdp.service.IVoucherOrderService;
+import com.hmdp.service.SeckillAccessService;
+import com.hmdp.enums.ErrorCode;
+import com.hmdp.exception.BusinessException;
 import com.hmdp.utils.LoginInterceptor;
 import com.hmdp.utils.UserHolder;
 import org.junit.jupiter.api.AfterEach;
@@ -20,6 +23,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -30,6 +34,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class VoucherOrderContractTest {
 
+    private static final String TEST_TOKEN = "00000000-0000-4000-8000-000000000001";
+    private SeckillAccessService accessService;
     private MockMvc mockMvc;
     private IVoucherOrderService voucherOrderService;
 
@@ -45,7 +51,9 @@ class VoucherOrderContractTest {
 
         voucherOrderService = mock(IVoucherOrderService.class);
 
+        accessService = mock(SeckillAccessService.class);
         VoucherOrderController controller = new VoucherOrderController();
+        ReflectionTestUtils.setField(controller, "accessService", accessService);
         ReflectionTestUtils.setField(
                 controller,
                 "voucherOrderService",
@@ -78,7 +86,7 @@ class VoucherOrderContractTest {
                 .thenReturn(Result.ok(orderId));
 
         MvcResult response = mockMvc.perform(
-                        post("/voucher-order/seckill/1"))
+                        post("/voucher-order/seckill/1").header("X-Seckill-Token", TEST_TOKEN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.code").value(0))
@@ -104,7 +112,7 @@ class VoucherOrderContractTest {
         when(voucherOrderService.seckillVoucher(1L))
                 .thenReturn(Result.ok("9007199254740993"));
 
-        mockMvc.perform(post("/voucher-order/seckill/1"))
+        mockMvc.perform(post("/voucher-order/seckill/1").header("X-Seckill-Token", TEST_TOKEN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.code").value(0))
@@ -119,7 +127,7 @@ class VoucherOrderContractTest {
         when(voucherOrderService.seckillVoucher(1L))
                 .thenReturn(Result.fail("库存不足"));
 
-        mockMvc.perform(post("/voucher-order/seckill/1"))
+        mockMvc.perform(post("/voucher-order/seckill/1").header("X-Seckill-Token", TEST_TOKEN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.code").value(10000))
@@ -136,11 +144,21 @@ class VoucherOrderContractTest {
                 .thenReturn(Result.ok(1L));
 
         mockMvc.perform(
-                        post("/voucher-order/seckill/9007199254740993"))
+                        post("/voucher-order/seckill/9007199254740993").header("X-Seckill-Token", TEST_TOKEN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data").value("1"));
 
         verify(voucherOrderService).seckillVoucher(voucherId);
+    }
+
+    @Test
+    void rejectedTokenStopsBeforeOrderService() throws Exception {
+        doThrow(new BusinessException(ErrorCode.SECKILL_TOKEN_INVALID))
+                .when(accessService).admitOrder(1L, 1L, null);
+        mockMvc.perform(post("/voucher-order/seckill/1"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(10102));
+        verifyNoInteractions(voucherOrderService);
     }
 
     @Test
@@ -149,7 +167,7 @@ class VoucherOrderContractTest {
 
         UserHolder.removeUser();
 
-        mockMvc.perform(post("/voucher-order/seckill/1"))
+        mockMvc.perform(post("/voucher-order/seckill/1").header("X-Seckill-Token", TEST_TOKEN))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.code").value(40100));
@@ -161,7 +179,7 @@ class VoucherOrderContractTest {
     void invalidVoucherIdReturns400BeforeCallingService()
             throws Exception {
 
-        mockMvc.perform(post("/voucher-order/seckill/abc"))
+        mockMvc.perform(post("/voucher-order/seckill/abc").header("X-Seckill-Token", TEST_TOKEN))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.code").value(40000));
@@ -178,7 +196,7 @@ class VoucherOrderContractTest {
                         "internal-order-detail"
                 ));
 
-        mockMvc.perform(post("/voucher-order/seckill/1"))
+        mockMvc.perform(post("/voucher-order/seckill/1").header("X-Seckill-Token", TEST_TOKEN))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.code").value(50000))
