@@ -33,7 +33,9 @@ import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import static com.hmdp.utils.RedisConstants.SECKILL_ORDER_KEY;
 import static com.hmdp.utils.RedisConstants.SECKILL_STOCK_KEY;
+import static com.hmdp.utils.RedisConstants.SECKILL_STREAM;
 
 /**
  * <p>
@@ -93,7 +95,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     //基于消息队列实现读取订单数据给兹线程执行
     private class VoucherOrderHandler implements Runnable{
 
-        String queueName = "stream.orders";
+        private final String queueName = SECKILL_STREAM;
         @Override
         public void run() {
             boolean streamReady = false;
@@ -221,7 +223,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         //执行lua
         Long result = stringRedisTemplate.execute(
                 SECKILL_SCRIPT,
-                List.of(SECKILL_STOCK_KEY + voucherId, "seckill:order:" + voucherId, "stream.orders"),
+                List.of(SECKILL_STOCK_KEY + voucherId, SECKILL_ORDER_KEY + voucherId, SECKILL_STREAM),
                 voucherId.toString(), userId.toString(), Long.toString(orderId),
                 activity.beginMillis().toString(), activity.endMillis().toString(),
                 activity.status().toString(), activity.stock().toString()
