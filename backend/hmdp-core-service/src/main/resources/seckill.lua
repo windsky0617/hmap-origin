@@ -40,7 +40,11 @@ if redis.call('SISMEMBER', buyerKey, userId) == 1 then return 10006 end
 local streamType = redis.call('TYPE', streamKey).ok
 if streamType ~= 'none' and streamType ~= 'stream' then return 10990 end
 
-redis.call('DECR', stockKey)
+-- 这三个字段供消费者创建订单。流水的数量取自本次 Redis 预扣。
+local afterQty = redis.call('DECR', stockKey)
 redis.call('SADD', buyerKey, userId)
-redis.call('XADD', streamKey, '*', 'userId', userId, 'voucherId', voucherId, 'id', orderId)
+redis.call('XADD', streamKey, '*',
+    'userId', userId, 'voucherId', voucherId, 'id', orderId,
+    'logType', 'DEDUCT', 'ts', tostring(nowMillis),
+    'beforeQty', rawStock, 'changeQty', '1', 'afterQty', tostring(afterQty))
 return 0
