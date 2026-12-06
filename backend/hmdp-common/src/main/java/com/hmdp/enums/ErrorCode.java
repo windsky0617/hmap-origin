@@ -12,6 +12,10 @@ public enum ErrorCode {
 
     BUSINESS_ERROR(10000, 200, "业务处理失败"),
 
+    SECKILL_USER_LIMIT(10008, 429, "操作过于频繁，请稍后再试"),
+    SECKILL_BUSY(10101, 429, "抢购请求过多，请稍后再试"),
+    SECKILL_TOKEN_INVALID(10102, 403, "抢购资格已失效，请重新领取"),
+
     BAD_REQUEST(40000, 400, "请求参数错误"),
 
     UNAUTHORIZED(40100, 401, "请先登录"),

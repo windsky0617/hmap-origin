@@ -180,7 +180,7 @@ public class VoucherListCache {
             return;
         }
 
-        // 列表缓存按店铺 ID 取；库存按券 ID 取，例如券 12 使用 seckill:stock:12。
+        // 列表缓存按店铺 ID 取；库存按券 ID 取，例如券 12 使用 seckill:stock:{stream.orders}:12。
         List<String> keys = flash.stream()
                 .map(v -> SECKILL_STOCK_KEY + v.getId())
                 .toList();

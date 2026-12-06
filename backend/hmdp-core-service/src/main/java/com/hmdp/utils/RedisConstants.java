@@ -15,7 +15,12 @@ public class RedisConstants {
     public static final String LOCK_SHOP_KEY = "lock:shop:";
     public static final Long LOCK_SHOP_TTL = 10L;
 
-    public static final String SECKILL_STOCK_KEY = "seckill:stock:";
+    // 现有订单流以完整名称计算槽号，库存和购买集合使用相同的哈希标签。
+    public static final String SECKILL_STREAM = "stream.orders";
+    private static final String SECKILL_TAG = "{" + SECKILL_STREAM + "}:";
+    public static final String SECKILL_STOCK_KEY = "seckill:stock:" + SECKILL_TAG;
+    public static final String SECKILL_ORDER_KEY = "seckill:order:" + SECKILL_TAG;
+
     public static final String BLOG_LIKED_KEY = "blog:liked:";
     public static final String FEED_KEY = "feed:";
     public static final String SHOP_GEO_KEY = "shop:geo:";
