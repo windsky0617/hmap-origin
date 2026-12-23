@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 
+import static com.hmdp.utils.RedisConstants.SECKILL_ACCEPTED_KEY;
 import static com.hmdp.utils.RedisConstants.SECKILL_ORDER_KEY;
 import static com.hmdp.utils.RedisConstants.SECKILL_STOCK_KEY;
 import static com.hmdp.utils.RedisConstants.SECKILL_STREAM;
@@ -68,6 +69,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
      * 4. Redis 库存预扣。
      * 5. 登记购买用户。
      * 6. 写入 Stream 订单消息和库存流水。
+     * 7. 保存受理订单所属用户。
      */
     @Override
     public Result seckillVoucher(Long voucherId) {
@@ -90,7 +92,8 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         // 5. 执行 Lua 脚本，进行 Redis 原子预扣。
         Long result = stringRedisTemplate.execute(
                 SECKILL_SCRIPT,
-                List.of(SECKILL_STOCK_KEY + voucherId, SECKILL_ORDER_KEY + voucherId, SECKILL_STREAM),
+                List.of(SECKILL_STOCK_KEY + voucherId, SECKILL_ORDER_KEY + voucherId,
+                        SECKILL_STREAM, SECKILL_ACCEPTED_KEY + orderId),
                 voucherId.toString(), userId.toString(), Long.toString(orderId),
                 activity.beginMillis().toString(), activity.endMillis().toString(),
                 activity.status().toString(), activity.stock().toString()
@@ -114,6 +117,24 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
                 yield Result.fail(10990, "秒杀数据异常，请稍后重试");
             }
         };
+    }
+
+    @Override
+    public Result queryOrderResult(Long orderId) {
+        Long userId = UserHolder.getUser().getId();
+
+        // 只查本人订单。已落库的历史订单也能查到，取消、支付状态由订单业务另行处理。
+        boolean created = lambdaQuery()
+                .eq(VoucherOrder::getId, orderId)
+                .eq(VoucherOrder::getUserId, userId)
+                .count() > 0;
+        if (created) {
+            return Result.ok("CREATED");
+        }
+
+        // 缺少受理记录、记录过期和其他用户的订单给出相同的结果。
+        String owner = stringRedisTemplate.opsForValue().get(SECKILL_ACCEPTED_KEY + orderId);
+        return Result.ok(userId.toString().equals(owner) ? "PROCESSING" : "UNKNOWN");
     }
 
     // ============================================================

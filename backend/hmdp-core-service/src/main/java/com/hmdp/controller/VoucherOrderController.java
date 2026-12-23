@@ -5,7 +5,9 @@ import com.hmdp.service.IVoucherOrderService;
 import com.hmdp.service.SeckillAccessService;
 import com.hmdp.utils.UserHolder;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.constraints.Positive;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -39,5 +41,13 @@ public class VoucherOrderController {
             result.setData(Long.toString(orderId));
         }
         return result;
+    }
+
+    @GetMapping("/result/{orderId}")
+    public Result queryOrderResult(
+            @Positive(message = "订单ID必须大于0") @PathVariable("orderId") Long orderId,
+            HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        return voucherOrderService.queryOrderResult(orderId);
     }
 }
