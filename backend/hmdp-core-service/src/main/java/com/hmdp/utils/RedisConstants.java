@@ -20,6 +20,7 @@ public class RedisConstants {
     private static final String SECKILL_TAG = "{" + SECKILL_STREAM + "}:";
     public static final String SECKILL_STOCK_KEY = "seckill:stock:" + SECKILL_TAG;
     public static final String SECKILL_ORDER_KEY = "seckill:order:" + SECKILL_TAG;
+    public static final String SECKILL_ACCEPTED_KEY = "seckill:accepted:" + SECKILL_TAG;
 
     public static final String BLOG_LIKED_KEY = "blog:liked:";
     public static final String FEED_KEY = "feed:";

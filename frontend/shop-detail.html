@@ -12,6 +12,11 @@
 
   <style type="text/css">
 
+    .order-lookup { display: flex; gap: 8px; margin: 12px 0 6px; }
+    .order-lookup input { flex: 1; min-width: 0; border: 1px solid #ddd; border-radius: 4px; padding: 8px; }
+    .order-lookup button, .order-result button { background: none; border: 0; color: #b34712; cursor: pointer; }
+    .order-result { padding: 8px 0; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+    .order-result button:disabled { color: #777; cursor: default; }
   </style>
 </head>
 <body>
@@ -26,9 +31,9 @@
     <div class="shop-title">{{shop.name}}</div>
     <div class="shop-rate">
       <el-rate
-          disabled v-model="shop.score/10"
-          text-color="#F63"
-          show-score
+              disabled v-model="shop.score/10"
+              text-color="#F63"
+              show-score
       ></el-rate>
       <span>{{shop.comments}}条</span>
     </div>
@@ -63,6 +68,21 @@
     <div>
       <span class="voucher-icon">券</span>
       <span style="font-weight: bold;">代金券</span>
+    </div>
+    <form v-if="tokenAvailable" class="order-lookup" @submit.prevent="lookupOrder">
+      <input type="text" inputmode="numeric" v-model.trim="lookupId"
+             placeholder="输入秒杀订单号" aria-label="秒杀订单号">
+      <button type="submit">查询结果</button>
+    </form>
+    <div aria-live="polite">
+      <div class="order-result" v-for="(receipt, orderId) in orderResults" :key="orderId">
+        <div>订单号 {{orderId}}</div>
+        {{receipt.message}}
+        <button type="button" v-if="!receipt.created" :disabled="receipt.checking"
+                @click="checkOrder(orderId, 1)">
+          {{receipt.checking ? "查询中…" : "再查一次"}}
+        </button>
+      </div>
     </div>
     <div class="voucher-box" v-for="v in vouchers" :key="v.id" v-if="!isEnd(v)">
       <div class="voucher-circle">
@@ -153,7 +173,10 @@
       util,
       shop: {},
       vouchers: [],
-      pendingVouchers: {}
+      pendingVouchers: {},
+      tokenAvailable: Boolean(token),
+      lookupId: "",
+      orderResults: {}
     },
     created() {
       // 获取参数
@@ -169,26 +192,26 @@
       },
       queryShopById(shopId) {
         axios.get("/shop/" + shopId)
-        .then(({data}) => {
-          data.images = data.images.split(",")
-          this.shop = data
-        })
-        .catch(this.$message.error)
+                .then(({data}) => {
+                  data.images = data.images.split(",")
+                  this.shop = data
+                })
+                .catch(this.$message.error)
       },
       queryVoucher(shopId) {
         axios.get("/voucher/list/" + shopId)
-        .then(({data}) => {
-          this.vouchers = data;
-        })
-        .catch(this.$message.error)
+                .then(({data}) => {
+                  this.vouchers = data;
+                })
+                .catch(this.$message.error)
       },
       formatTime(v){
         let b = new Date(v.beginTime);
         let e = new Date(v.endTime);
         return b.getMonth() + 1 + "月" + b.getDate() + "日 "
-          +  b.getHours() + ":" + this.formatMinutes(b.getMinutes())
-          + " ~ "/*  + e.getMonth() + 1 + "月" + e.getDate() + "日 " */
-          +  e.getHours() + ":" + this.formatMinutes(e.getMinutes());
+                +  b.getHours() + ":" + this.formatMinutes(b.getMinutes())
+                + " ~ "/*  + e.getMonth() + 1 + "月" + e.getDate() + "日 " */
+                +  e.getHours() + ":" + this.formatMinutes(e.getMinutes());
       },
       formatMinutes(m){
         if(m < 10) m = "0" + m
@@ -199,6 +222,49 @@
       },
       isEnd(v){
         return new Date(v.endTime).getTime() < new Date().getTime();
+      },
+      lookupOrder() {
+        const id = this.lookupId;
+        // 全程使用字符串，避免 JavaScript 将长订单号舍入。
+        if (!/^[1-9]\d{0,18}$/.test(id) || (id.length === 19 && id > "9223372036854775807")) {
+          this.$message.error("请输入有效的订单号");
+          return;
+        }
+        this.checkOrder(id, 1);
+      },
+      async checkOrder(orderId, attempts) {
+        const current = this.orderResults[orderId];
+        if (current && current.checking) return;
+        const receipt = {
+          checking: true,
+          created: false,
+          message: attempts > 1 ? "抢购请求已受理，正在确认订单" : "正在查询订单"
+        };
+        this.$set(this.orderResults, orderId, receipt);
+        try {
+          for (let round = 0; round < attempts; round++) {
+            // 自动轮询逐次等待，前一个请求结束才会开始下一次查询。
+            if (attempts > 1) {
+              await new Promise(resolve => setTimeout(resolve, round === 0 ? 500 : 1500));
+            }
+            if (this._isDestroyed) return;
+            const {data: state} = await axios.get("/voucher-order/result/" + orderId);
+            if (state === "CREATED") {
+              receipt.created = true;
+              receipt.message = "订单已创建";
+              return;
+            }
+            if (state !== "PROCESSING") {
+              receipt.message = "暂时无法确认，请核对订单号或稍后再查";
+              return;
+            }
+            receipt.message = "订单处理中，可稍后再查";
+          }
+        } catch (error) {
+          receipt.message = "查询未完成，请稍后再查";
+        } finally {
+          receipt.checking = false;
+        }
       },
       async seckill(v){
         const id = v.id;
@@ -229,7 +295,8 @@
           const {data: orderId} = await axios.post("/voucher-order/seckill/" + id, null, {
             headers: {"X-Seckill-Token": accessToken}
           });
-          this.$message.success("抢购成功，订单id：" + orderId);
+          this.lookupId = orderId;
+          await this.checkOrder(orderId, 5);
         } catch (error) {
           this.$message.error(error);
         } finally {

@@ -1,7 +1,8 @@
--- KEYS: 库存、已购用户集合、订单 Stream
+-- KEYS: 库存、已购用户集合、订单 Stream、该订单的受理记录
 -- ARGV: 券 ID、用户 ID、订单 ID、起止毫秒、活动状态、数据库库存快照
 redis.replicate_commands() -- 告诉 Redis：如果这段 Lua 改了数据，就把实际执行的写命令同步给副本
 local stockKey, buyerKey, streamKey = KEYS[1], KEYS[2], KEYS[3]
+local acceptedKey = KEYS[4]
 local voucherId, userId, orderId = ARGV[1], ARGV[2], ARGV[3]
 local beginMillis, endMillis = tonumber(ARGV[4]), tonumber(ARGV[5])
 local status, dbStock = tonumber(ARGV[6]), tonumber(ARGV[7])
@@ -40,6 +41,9 @@ if redis.call('SISMEMBER', buyerKey, userId) == 1 then return 10006 end
 local streamType = redis.call('TYPE', streamKey).ok
 if streamType ~= 'none' and streamType ~= 'stream' then return 10990 end
 
+-- 先检查受理键，避免覆盖已有订单的归属。四个键必须处于同一槽。
+if not acceptedKey or redis.call('EXISTS', acceptedKey) == 1 then return 10990 end
+
 -- 这三个字段供消费者创建订单。流水的数量取自本次 Redis 预扣。
 local afterQty = redis.call('DECR', stockKey)
 redis.call('SADD', buyerKey, userId)
@@ -47,4 +51,6 @@ redis.call('XADD', streamKey, '*',
     'userId', userId, 'voucherId', voucherId, 'id', orderId,
     'logType', 'DEDUCT', 'ts', tostring(nowMillis),
     'beforeQty', rawStock, 'changeQty', '1', 'afterQty', tostring(afterQty))
+-- 保存受理人 24 小时。订单创建后以 MySQL 为准，无需消费者回写状态。
+redis.call('SET', acceptedKey, userId, 'EX', 86400)
 return 0
