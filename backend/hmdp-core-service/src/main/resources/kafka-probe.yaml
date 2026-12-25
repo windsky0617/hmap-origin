@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: hmap-origin-kafka-probe
+  kafka:
+    bootstrap-servers: localhost:9092 #	Windows 连接现有 Kafka
+    producer:
+      acks: all  #等待同步副本的写入确认
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        "[enable.idempotence]": true
+        "[max.in.flight.requests.per.connection]": 5
+        "[max.block.ms]": 10000
+        "[request.timeout.ms]": 10000
+        "[delivery.timeout.ms]": 30000
+    consumer:
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        "[allow.auto.create.topics]": false
+    listener:
+      ack-mode: manual_immediate
+      missing-topics-fatal: true
+    admin:
+      properties:
+        "[default.api.timeout.ms]": 15000
+        "[request.timeout.ms]": 10000
+
+logging:
+  level:
+    org.apache.kafka: warn
