@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: hmap-origin-order-relay-lab
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 6379
+      database: 0
+      connect-timeout: 3s
+      timeout: 5s
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        "[enable.idempotence]": true
+        "[max.in.flight.requests.per.connection]": 5
+        "[max.block.ms]": 5000
+        "[request.timeout.ms]": 5000
+        "[delivery.timeout.ms]": 15000
+    admin:
+      properties:
+        "[request.timeout.ms]": 3000
+        "[default.api.timeout.ms]": 5000
+
+logging:
+  level:
+    org.apache.kafka: warn
