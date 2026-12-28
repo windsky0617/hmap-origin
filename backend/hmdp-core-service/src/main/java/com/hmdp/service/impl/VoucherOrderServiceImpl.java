@@ -1,6 +1,7 @@
 package com.hmdp.service.impl;
 
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.hmdp.config.OrderKafkaConfiguration;
 import com.hmdp.dto.Result;
 import com.hmdp.entity.VoucherOrder;
 import com.hmdp.mapper.SeckillVoucherMapper;
@@ -14,6 +15,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -40,6 +42,15 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     private RedissonClient redissonClient;
     @Resource
     private VoucherOrderTransactionService transactionService;
+
+    // 启动时选择唯一的写入目标，库存、已购和受理记录仍沿用原来的 Key。
+    private String orderStreamKey = SECKILL_STREAM;
+
+    @Autowired
+    void configureOrderStream(Environment environment) {
+        orderStreamKey = environment.matchesProfiles(OrderKafkaConfiguration.PROFILE)
+                ? OrderKafkaConfiguration.STREAM : SECKILL_STREAM;
+    }
 
     // DefaultRedisScript：SpringDataRedis封装的类，用来承载 Lua 脚本
     private static final DefaultRedisScript<Long> SECKILL_SCRIPT;
@@ -93,7 +104,7 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
         Long result = stringRedisTemplate.execute(
                 SECKILL_SCRIPT,
                 List.of(SECKILL_STOCK_KEY + voucherId, SECKILL_ORDER_KEY + voucherId,
-                        SECKILL_STREAM, SECKILL_ACCEPTED_KEY + orderId),
+                        orderStreamKey, SECKILL_ACCEPTED_KEY + orderId),
                 voucherId.toString(), userId.toString(), Long.toString(orderId),
                 activity.beginMillis().toString(), activity.endMillis().toString(),
                 activity.status().toString(), activity.stock().toString()
