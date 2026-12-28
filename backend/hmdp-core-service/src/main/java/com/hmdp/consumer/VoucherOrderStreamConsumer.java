@@ -1,11 +1,13 @@
 package com.hmdp.consumer;
 
+import com.hmdp.config.OrderKafkaConfiguration;
 import com.hmdp.entity.VoucherOrder;
 import com.hmdp.exception.OrderWriteException;
 import com.hmdp.service.IVoucherOrderService;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.annotation.Profile;
 import org.springframework.context.event.EventListener;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.connection.stream.Consumer;
@@ -26,6 +28,7 @@ import static com.hmdp.utils.RedisConstants.SECKILL_STREAM;
 
 @Slf4j
 @Component
+@Profile("!" + OrderKafkaConfiguration.PROFILE)
 public class VoucherOrderStreamConsumer {
 
     private final StringRedisTemplate stringRedisTemplate;

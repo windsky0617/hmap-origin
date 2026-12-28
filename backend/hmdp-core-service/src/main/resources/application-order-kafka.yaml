@@ -1,0 +1,26 @@
+# 仅在激活 order-kafka Profile 时加载。沿用主应用的 MySQL 和 Redis 配置。
+spring:
+  kafka:
+    bootstrap-servers: ${ORDER_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    admin:
+      properties:
+        "[request.timeout.ms]": 3000
+        "[default.api.timeout.ms]": 5000
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        "[enable.idempotence]": true
+        "[max.in.flight.requests.per.connection]": 5
+        "[max.block.ms]": 5000
+        "[request.timeout.ms]": 5000
+        "[delivery.timeout.ms]": 15000
+    consumer:
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      max-poll-records: 1
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        "[allow.auto.create.topics]": false
