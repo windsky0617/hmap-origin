@@ -7,6 +7,7 @@ import com.hmdp.entity.VoucherOrder;
 import com.hmdp.mapper.SeckillVoucherMapper;
 import com.hmdp.mapper.VoucherOrderMapper;
 import com.hmdp.service.IVoucherOrderService;
+import com.hmdp.service.OrderDecisionService;
 import com.hmdp.service.VoucherOrderTransactionService;
 import com.hmdp.utils.RedisIdWorker;
 import com.hmdp.utils.UserHolder;
@@ -42,6 +43,10 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
     private RedissonClient redissonClient;
     @Resource
     private VoucherOrderTransactionService transactionService;
+
+    // 默认 S7 模式无需新表。切回 Stream 且需识别历史终态时启用 order-history。
+    @Autowired(required = false)
+    private OrderDecisionService decisions;
 
     // 启动时选择唯一的写入目标，库存、已购和受理记录仍沿用原来的 Key。
     private String orderStreamKey = SECKILL_STREAM;
@@ -143,6 +148,10 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
             return Result.ok("CREATED");
         }
 
+        if (decisions != null && decisions.failedForOwner(orderId, userId)) {
+            return Result.ok("FAILED");
+        }
+
         // 缺少受理记录、记录过期和其他用户的订单给出相同的结果。
         String owner = stringRedisTemplate.opsForValue().get(SECKILL_ACCEPTED_KEY + orderId);
         return Result.ok(userId.toString().equals(owner) ? "PROCESSING" : "UNKNOWN");
@@ -174,7 +183,11 @@ public class VoucherOrderServiceImpl extends ServiceImpl<VoucherOrderMapper, Vou
 
         try {
             // 通过Spring代理对象调用事务方法
-            transactionService.createVoucherOrder(voucherOrder);
+            if (decisions == null) {
+                transactionService.createVoucherOrder(voucherOrder);
+            } else {
+                decisions.create(voucherOrder);
+            }
         } finally {
             //事务结束后释放分布式锁。
             lock.unlock();

@@ -43,28 +43,41 @@ public final class VoucherOrderKafkaConsumer {
         this.orders = orders;
     }
 
+    static OrderEvent parse(String body) {
+        if (body == null) throw new OrderDeadLetter.BadEvent(null);
+        try {
+            OrderEvent event = READER.readValue(body);
+            if (event == null) throw new OrderDeadLetter.BadEvent(null);
+            return event;
+        } catch (JsonProcessingException e) {
+            throw new OrderDeadLetter.BadEvent(e);
+        }
+    }
+
+    static OrderEvent decode(String key, String body) {
+        OrderEvent event = parse(body);
+        if (!event.partitionKey().equals(key)) throw new OrderDeadLetter.BadEvent(null);
+        return event;
+    }
+
     @KafkaListener(id = "voucherOrderWriter",
             topics = OrderKafkaConfiguration.TOPIC,
             groupId = OrderKafkaConfiguration.WRITER_GROUP,
             containerFactory = "orderKafkaListenerContainerFactory")
-    public void onMessage(ConsumerRecord<String, String> record, Acknowledgment ack)
-            throws JsonProcessingException {
-        if (!OrderKafkaConfiguration.TOPIC.equals(record.topic()) || record.value() == null) {
-            throw new IllegalArgumentException("订单主题不匹配或消息为空");
+    public void onMessage(ConsumerRecord<String, String> record, Acknowledgment ack) {
+        if (!OrderKafkaConfiguration.TOPIC.equals(record.topic())) {
+            throw new OrderDeadLetter.BadEvent(null);
         }
-        OrderEvent event = READER.readValue(record.value());
-        if (event == null || !event.partitionKey().equals(record.key())) {
-            throw new IllegalArgumentException("订单事件为空或分区键与事件不一致");
-        }
+        OrderEvent event = decode(record.key(), record.value());
 
         VoucherOrder order = new VoucherOrder()
                 .setId(Long.valueOf(event.orderId()))
                 .setUserId(Long.valueOf(event.userId()))
                 .setVoucherId(Long.valueOf(event.voucherId()));
 
-        // 同步返回意味着订单事务已提交或已确认是同一订单，且已释放用户锁。
+        // 返回也可能表示拦截了已判失败的迟到事件，因此日志只记已处理。
         orders.createVoucherOrder(order);
-        log.info("ORDER_WRITE_OK messageId={} partition={} offset={}",
+        log.info("ORDER_HANDLED messageId={} partition={} offset={}",
                 event.messageId(), record.partition(), record.offset());
 
         // 禁止放到 finally 中。提交失败或结果未知时，允许由同一组重放。
