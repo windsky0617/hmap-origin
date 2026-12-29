@@ -78,7 +78,7 @@
       <div class="order-result" v-for="(receipt, orderId) in orderResults" :key="orderId">
         <div>订单号 {{orderId}}</div>
         {{receipt.message}}
-        <button type="button" v-if="!receipt.created" :disabled="receipt.checking"
+        <button type="button" v-if="!receipt.created && !receipt.failed" :disabled="receipt.checking"
                 @click="checkOrder(orderId, 1)">
           {{receipt.checking ? "查询中…" : "再查一次"}}
         </button>
@@ -238,6 +238,7 @@
         const receipt = {
           checking: true,
           created: false,
+          failed: false,
           message: attempts > 1 ? "抢购请求已受理，正在确认订单" : "正在查询订单"
         };
         this.$set(this.orderResults, orderId, receipt);
@@ -252,6 +253,11 @@
             if (state === "CREATED") {
               receipt.created = true;
               receipt.message = "订单已创建";
+              return;
+            }
+            if (state === "FAILED") {
+              receipt.failed = true;
+              receipt.message = "订单创建失败，库存和购买资格待核对，请勿重复抢购";
               return;
             }
             if (state !== "PROCESSING") {
